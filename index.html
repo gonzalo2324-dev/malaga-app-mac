@@ -1,0 +1,1621 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Malaga Radio</title>
+<style>
+  :root { --acc:#1f5fa8; --fg:#1a2433; --dim:#66768a; --bg:#f4f6f9; --panel:#ffffff; --line:#d3dae3; --ok:#1e8a4c; --bad:#c9372c; --warn:#a86a0a; }
+  html, body { margin:0; padding:0; background:transparent; overflow:hidden; user-select:none; }
+
+  /* Toda la radio se puede arrastrar (mueve la ventana por la pantalla) */
+  #radio { position:absolute; top:0; left:0; width:calc(100vh * var(--ratio, 0.3529)); height:100vh; -webkit-app-region:drag; }
+  body.exp-left #radio { left:312px; }
+  #radio img { width:100%; height:100%; display:block; pointer-events:none; }
+
+  /* Botones / zonas clicables (no arrastran) */
+  .hot { position:absolute; cursor:pointer; -webkit-app-region:no-drag; border-radius:14%; }
+  .hot:active { background:rgba(255,255,255,.20); }
+  #scrhot:active { background:none; }
+  .debug .hot { outline:1px solid red; background:rgba(255,0,0,.25); }
+  .debug #pantalla { outline:2px solid lime; }
+
+  /* ===== PANTALLA (LCD) ===== */
+  #pantalla, #panel {
+    position:absolute; background:var(--bg); opacity:0; transition:opacity .15s;
+    pointer-events:none; container-type:size; overflow:hidden; border-radius:1.5% / 1.4%;
+    color:var(--fg); font-family:"Segoe UI", Arial, sans-serif; font-size:max(9px, calc(7cqw * var(--fs, 1.4))); line-height:1.1;
+    -webkit-font-smoothing:antialiased; text-rendering:geometricPrecision;
+  }
+  #pantalla::after, #panel::after { /* efecto LCD + cristal */
+    content:""; position:absolute; inset:0; pointer-events:none; z-index:50; border-radius:inherit;
+    background:
+      linear-gradient(155deg, rgba(255,255,255,.28) 0%, rgba(255,255,255,.07) 22%, rgba(255,255,255,0) 38%),
+      linear-gradient(335deg, rgba(255,255,255,.10) 0%, rgba(255,255,255,0) 18%),
+      radial-gradient(ellipse at 50% 45%, rgba(0,0,0,0) 62%, rgba(0,0,0,.22) 100%);
+    box-shadow:inset 0 0 3cqw rgba(0,0,0,.45), inset 0 0 0 .35cqw rgba(255,255,255,.10);
+  }
+  .scr { filter:contrast(1.04) saturate(1.08); animation:lcdflick 5s infinite; }
+  @keyframes lcdflick { 0%,100% { opacity:1; } 47% { opacity:.985; } 50% { opacity:.965; } 53% { opacity:.99; } }
+  #pantalla.on { opacity:1; pointer-events:auto; cursor:pointer; -webkit-app-region:no-drag; }
+  #panel { display:none; opacity:1; pointer-events:auto; cursor:pointer; -webkit-app-region:no-drag; }
+  #panel.on { display:block; }
+  .scr { position:absolute; inset:0; display:flex; flex-direction:column; background:var(--bg); }
+
+  /* Panel ampliado: la ventana se ensancha y la pantalla se muestra a tamaño real junto a la radio */
+  #panel {
+    left:calc(100% + 10px); top:22%; width:300px; height:330px; z-index:30; border-radius:10px;
+    box-shadow:0 0 0 3px #1b2229, 0 0 0 5px #07131b, 0 10px 30px rgba(0,0,0,.6);
+  }
+  body.exp-left #panel { left:auto; right:calc(100% + 10px); }
+
+  /* ===== BARRA DE ESTADO ===== */
+  .st { height:10cqw; display:flex; align-items:center; gap:2cqw; padding:0 3cqw; flex:none; color:var(--fg); font-size:max(9px, calc(4.6cqw * var(--fs, 1.4)));
+        background:var(--panel); border-bottom:.5cqw solid var(--line); }
+  .conn { display:flex; align-items:center; gap:1.2cqw; color:var(--dim); white-space:nowrap; }
+  .conn::before { content:""; width:2.2cqw; height:2.2cqw; border-radius:50%; background:#a9b4c1; }
+  .conn.on { color:var(--ok); } .conn.on::before { background:var(--ok); }
+  .tag { flex:1; text-align:center; font-weight:700; color:var(--acc); white-space:nowrap; }
+  .tag.tx { color:var(--bad); } .tag.off { color:var(--warn); }
+  .clk { font-variant-numeric:tabular-nums; color:var(--fg); }
+  .bat { position:relative; width:7.5cqw; height:3.8cqw; border:.5cqw solid #5b6b7e; padding:.3cqw; box-sizing:border-box; border-radius:.6cqw; }
+  .bat::after { content:""; position:absolute; right:-1.3cqw; top:.5cqw; width:.8cqw; height:1.5cqw; background:#5b6b7e; border-radius:0 .4cqw .4cqw 0; }
+  .bat b { display:block; height:100%; background:var(--ok); }
+  .bat.low b { background:var(--bad); }
+
+  /* ===== PANTALLA PRINCIPAL ===== */
+  .main { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2cqw; padding:2cqw 4cqw; text-align:center; }
+  .cap { color:var(--dim); font-size:max(9px, calc(4.2cqw * var(--fs, 1.4))); letter-spacing:.5cqw; text-transform:uppercase; }
+  .zone { color:var(--dim); font-size:max(9px, calc(5.6cqw * var(--fs, 1.4))); }
+  .chn { font-size:max(9px, calc(11cqw * var(--fs, 1.4))); font-weight:700; line-height:1.05; color:var(--fg); }
+  .who { color:var(--acc); font-size:max(9px, calc(5.6cqw * var(--fs, 1.4))); font-weight:600; }
+  .chi { color:var(--acc); font-size:max(9px, calc(6cqw * var(--fs, 1.4))); font-weight:700; }
+  .dest { color:var(--dim); font-size:max(9px, calc(4.6cqw * var(--fs, 1.4))); }
+  .act { width:100%; box-sizing:border-box; margin-top:2cqw; padding:2cqw; border-radius:1.5cqw; font-size:max(9px, calc(5.4cqw * var(--fs, 1.4)));
+         display:flex; gap:2cqw; align-items:center; justify-content:center; background:var(--panel); border:.4cqw solid var(--line); color:var(--fg); }
+  .act span { padding:.4cqw 2cqw; border-radius:1cqw; font-weight:700; color:#fff; background:#6b7a8c; }
+  .act.tx { background:#fbeceb; border-color:var(--bad); } .act.tx span { background:var(--bad); }
+  .bars { display:flex; gap:.8cqw; align-items:flex-end; height:6cqw; }
+  .bars i { width:1cqw; background:var(--bad); height:30%; animation:eq .45s infinite alternate; }
+  .bars i:nth-child(2){ animation-delay:.1s } .bars i:nth-child(3){ animation-delay:.2s } .bars i:nth-child(4){ animation-delay:.05s }
+  @keyframes eq { to { height:100%; } }
+
+  /* ===== BARRA DE SOFTKEYS ===== */
+  .soft { height:11cqw; display:flex; justify-content:space-between; align-items:center; padding:0 3cqw; flex:none;
+          background:var(--panel); border-top:.5cqw solid var(--line); font-size:max(9px, calc(5.8cqw * var(--fs, 1.4))); font-weight:700; color:var(--fg); }
+  .soft .l { color:var(--acc); }
+
+  /* ===== LISTAS / MENÚS ===== */
+  .title { display:flex; justify-content:space-between; align-items:center; padding:1.6cqw 3cqw; flex:none;
+           background:#e4eaf1; border-bottom:.6cqw solid var(--acc); color:var(--fg); font-size:max(9px, calc(6cqw * var(--fs, 1.4))); font-weight:700; }
+  .title .pg { font-size:.8em; font-weight:400; color:var(--dim); }
+  .list { position:relative; flex:1; overflow:hidden; background:var(--panel); }
+  .row { display:flex; align-items:center; gap:2cqw; padding:2cqw 4.5cqw 2cqw 3cqw; font-size:max(9px, calc(5.8cqw * var(--fs, 1.4))); white-space:nowrap; border-bottom:.3cqw solid #e3e8ee; }
+  .row .num { width:5cqw; flex:none; color:var(--dim); font-size:.85em; }
+  .row .lb { flex:1; overflow:hidden; text-overflow:ellipsis; }
+  .row em { font-style:normal; color:var(--dim); max-width:46%; overflow:hidden; text-overflow:ellipsis; }
+  .row.sel { background:var(--acc); color:#fff; font-weight:600; }
+  .row.sel .num, .row.sel em { color:#e6eef8; }
+  .fo { width:6cqw; height:6cqw; flex:none; color:#d99a1c; fill:rgba(240,190,70,.38); }
+  .al { width:6cqw; height:6cqw; flex:none; color:var(--bad); fill:rgba(201,55,44,.2); }
+  .row.sel .al { color:var(--bad); fill:#fff; }
+  .title .tl { display:flex; align-items:center; gap:2cqw; }
+  .sb { position:absolute; right:.8cqw; top:1cqw; bottom:1cqw; width:1.2cqw; background:#e3e8ee; border-radius:1cqw; }
+  .sb i { position:absolute; left:0; right:0; background:#8fa0b4; border-radius:1cqw; }
+
+  .toast { position:absolute; left:8cqw; right:8cqw; top:38%; padding:3cqw; background:#fff; color:var(--fg);
+           border:.5cqw solid var(--acc); border-radius:2cqw; text-align:center; font-size:max(9px, calc(5.8cqw * var(--fs, 1.4))); box-shadow:0 2cqw 6cqw rgba(0,0,0,.25); z-index:40; }
+
+  /* ===== ARRANQUE ===== */
+  .boot { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3cqw; background:var(--bg); }
+  .logo { font-size:max(9px, calc(9cqw * var(--fs, 1.4))); font-weight:800; letter-spacing:.6cqw; color:var(--acc); }
+  .sub { color:var(--dim); font-size:max(9px, calc(5cqw * var(--fs, 1.4))); }
+  .pb { width:60%; height:1.6cqw; background:#dde3ea; border-radius:2cqw; overflow:hidden; }
+  .pb i { display:block; height:100%; width:0; background:var(--acc); animation:fill 4s linear forwards; }
+  .boot { gap:3.5cqw; }
+  .boot .sub { text-align:center; padding:0 4cqw; line-height:1.15; font-size:max(9px, calc(8.5cqw * var(--fs, 1.4))); font-weight:700; color:var(--fg); }
+  .boot .blogo { width:26cqw; height:auto; }
+  .boot .mint { width:36cqw; max-height:24cqh; object-fit:contain; }
+  .boot .pb { width:70%; height:2cqw; }
+  @keyframes fill { to { width:100%; } }
+
+  /* ===== ARRANQUE MEJORADO ===== */
+  .boot .bt { font-size:max(9px, calc(9cqw * var(--fs, 1.4))); font-weight:800; letter-spacing:.8cqw; color:var(--acc); text-align:center; }
+  .boot .bs { font-size:max(9px, calc(4cqw * var(--fs, 1.4))); letter-spacing:.4cqw; text-transform:uppercase; color:var(--dim); margin-top:-1.5cqw; text-align:center; }
+  .boot .bmsg { font-size:max(9px, calc(5cqw * var(--fs, 1.4))); color:var(--fg); min-height:6cqw; text-align:center; padding:0 4cqw; }
+  .boot .bpct { font-size:max(9px, calc(4cqw * var(--fs, 1.4))); color:var(--dim); font-variant-numeric:tabular-nums; }
+  .boot .pb i.bootfill { animation:none; transition:width .25s linear; }
+
+  /* ===== QRR ===== */
+  .qrrm { gap:2.4cqw; }
+  .qicon { width:16cqw; height:16cqw; border-radius:50%; background:var(--bad); color:#fff; font-size:max(9px, calc(11cqw * var(--fs, 1.4))); font-weight:800;
+           display:flex; align-items:center; justify-content:center; animation:qpulse 1s infinite; }
+  .qicon.ok { background:var(--ok); animation:none; }
+  @keyframes qpulse { 50% { box-shadow:0 0 0 3cqw rgba(201,55,44,.25); } }
+  .qtit { font-size:max(9px, calc(10cqw * var(--fs, 1.4))); font-weight:800; letter-spacing:.6cqw; color:var(--bad); line-height:1.05; }
+  .qtit.ok { color:var(--ok); }
+  .qwho { font-size:max(9px, calc(5.4cqw * var(--fs, 1.4))); font-weight:600; color:var(--fg); }
+  .spin { width:13cqw; height:13cqw; border:1.5cqw solid #dde3ea; border-top-color:var(--bad); border-radius:50%; animation:rot .8s linear infinite; }
+  @keyframes rot { to { transform:rotate(360deg); } }
+  .main.qin { animation:qflash .8s infinite; }
+  @keyframes qflash { 50% { background:#f6c9c5; } }
+
+  /* ===== VINCULACIÓN CON LA WEB ===== */
+  .linkview { gap:1.6cqw; padding:2cqw 3cqw; text-align:center; }
+  .linkview .logo { font-size:max(9px, calc(8cqw * var(--fs, 1.4))); letter-spacing:.4cqw; }
+  .linkview .sub { font-size:max(9px, calc(4.4cqw * var(--fs, 1.4))); line-height:1.15; color:var(--fg); }
+  .linkview .url { color:var(--acc); font-size:max(9px, calc(4.2cqw * var(--fs, 1.4))); font-weight:700; }
+  .linkview .hint { color:var(--dim); font-size:max(9px, calc(3.8cqw * var(--fs, 1.4))); }
+  .linkview .wait { color:var(--warn); font-size:max(9px, calc(4.2cqw * var(--fs, 1.4))); animation:blink 1.2s infinite; }
+  .linkview .codebox {
+    font-family:Consolas, "Courier New", monospace; font-weight:800; letter-spacing:.5cqw;
+    color:#fff; background:var(--acc); padding:1.2cqw 2.5cqw; border-radius:1.5cqw;
+    font-size:max(9px, calc(8.5cqw * var(--fs, 1.4))); line-height:1.15; white-space:nowrap;
+  }
+  .linkview .codebox:active { filter:brightness(.85); }
+  @keyframes blink { 50% { opacity:.35; } }
+
+
+  /* ===== MODO RETRO: píxeles pequeños de LCD (rejilla fija de 2 px, sin tinte de color) ===== */
+  body.retro #pantalla::before, body.retro #panel::before {
+    content:""; position:absolute; inset:0; z-index:49; pointer-events:none; border-radius:inherit;
+    background:
+      repeating-linear-gradient(0deg, rgba(0,0,0,.16) 0 1px, rgba(0,0,0,0) 1px 2px),
+      repeating-linear-gradient(90deg, rgba(0,0,0,.11) 0 1px, rgba(0,0,0,0) 1px 2px);
+  }
+  body.retro .scr { text-shadow:.3cqw .3cqw 0 rgba(0,0,0,.10); }
+
+  /* ===== MODO AJUSTAR TAMAÑO ===== */
+  #resizer { position:absolute; inset:0; display:none; z-index:60; pointer-events:none; }
+  #resizer.on { display:block; }
+  .rz-frame {
+    position:absolute; inset:2px; border-radius:24px; pointer-events:none;
+    border:2px solid rgba(255,255,255,.55);
+    box-shadow:0 0 0 1px rgba(0,0,0,.35), inset 0 0 0 1px rgba(0,0,0,.25), 0 0 16px rgba(31,95,168,.45);
+  }
+  .rz-h {
+    position:absolute; width:28px; height:28px; box-sizing:border-box; pointer-events:auto; -webkit-app-region:no-drag;
+    background:rgba(255,255,255,.30); border:2px solid rgba(255,255,255,.8);
+    box-shadow:0 0 0 1px rgba(0,0,0,.4); transition:background .12s;
+  }
+  .rz-h:hover, .rz-h.drag { background:rgba(255,255,255,.6); }
+  .rz-h.tl { top:0; left:0;  border-radius:24px 6px 6px 6px; cursor:nwse-resize; }
+  .rz-h.br { bottom:0; right:0; border-radius:6px 6px 24px 6px; cursor:nwse-resize; }
+  .rz-h.tr { top:0; right:0; border-radius:6px 24px 6px 6px; cursor:nesw-resize; }
+  .rz-h.bl { bottom:0; left:0; border-radius:6px 6px 6px 24px; cursor:nesw-resize; }
+  .rz-bar {
+    position:absolute; left:50%; top:9%; transform:translateX(-50%); display:flex; flex-direction:column; align-items:center; gap:6px;
+    pointer-events:none;
+  }
+  .rz-bar .rz-hint {
+    font:600 12px "Segoe UI", Arial, sans-serif; color:#fff; background:rgba(20,28,38,.6); padding:4px 10px; border-radius:10px; white-space:nowrap;
+  }
+  .rz-bar .rz-btns { display:flex; gap:6px; }
+  .rz-bar button {
+    pointer-events:auto; -webkit-app-region:no-drag; cursor:pointer; font:600 12px "Segoe UI", Arial, sans-serif;
+    color:#fff; background:rgba(20,28,38,.6); border:1px solid rgba(255,255,255,.55); border-radius:10px; padding:5px 12px;
+  }
+  .rz-bar button:hover { background:rgba(31,95,168,.85); }
+
+  /* =====================================================================
+     NITIDEZ DE LA LETRA + TAMAÑO CONFIGURABLE (--fs, Menú → Tamaño letra)
+     ===================================================================== */
+  #pantalla, #panel { text-rendering:optimizeLegibility; }
+  .scr { filter:none; animation:none; }                       /* sin parpadeo ni filtro que emborrona */
+  #pantalla::after, #panel::after {                           /* cristal más suave */
+    background:
+      linear-gradient(155deg, rgba(255,255,255,.12) 0%, rgba(255,255,255,0) 30%),
+      radial-gradient(ellipse at 50% 45%, rgba(0,0,0,0) 70%, rgba(0,0,0,.12) 100%);
+    box-shadow:inset 0 0 2cqw rgba(0,0,0,.40);
+  }
+  body.retro #pantalla::before, body.retro #panel::before {   /* rejilla LCD más fina */
+    background:
+      repeating-linear-gradient(0deg, rgba(0,0,0,.07) 0 1px, rgba(0,0,0,0) 1px 2px),
+      repeating-linear-gradient(90deg, rgba(0,0,0,.05) 0 1px, rgba(0,0,0,0) 1px 2px);
+  }
+  body.retro .scr { text-shadow:none; }
+  .scr { color:var(--fg); font-weight:600; --dim:#4a5a6e; }
+
+  .st { height:max(10cqw, 17px); }
+  .soft { height:max(11cqw, 19px); }
+  .title { padding:1cqw 3cqw; }
+  .row { line-height:1.1; }
+  .main { min-height:0; overflow:hidden; }
+  .chn, .qtit, .qwho, .who { overflow-wrap:normal; word-break:normal; }
+  .chn.m { font-size:max(9px, calc(11cqw * var(--fs, 1.4) * .85)); }
+  .chn.s { font-size:max(9px, calc(11cqw * var(--fs, 1.4) * .72)); }
+  body.fs-big #pantalla .row .num { display:none; }
+  .tag { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+  .title .tl { min-width:0; }
+  .title .tt { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
+  .row .lb { min-width:0; }
+  #pantalla .conn { font-size:0; gap:0; }                      /* en la radio pequeña solo el punto de conexión */
+  #pantalla .conn::before { width:max(5px,3.5cqw); height:max(5px,3.5cqw); }
+  body.fs-big #pantalla .cap, body.fs-big #pantalla .dest { display:none; }
+  .linkview .codebox { max-width:100%; box-sizing:border-box; }
+  .linkview .url { line-height:1.1; }
+
+  /* ===== PRIMERA PANTALLA DE CARGA =====
+     '#radio img {100%}' estiraba el logo a todo el ancho y empujaba el resto fuera de la pantalla.
+     Aquí se corrige y el arranque ya no depende del tamaño de letra elegido. */
+  #radio .boot img { width:auto; height:auto; flex:none; }
+  #radio .boot img.blogo { width:34cqw; }
+  #radio .boot img.mint  { width:72cqw; max-height:30cqh; object-fit:contain; }
+  .boot { gap:3cqw; padding:0 3cqw; box-sizing:border-box; }
+  .boot .bt   { font-size:max(11px, 8.5cqw); letter-spacing:.4cqw; line-height:1.05; }
+  .boot .bs   { font-size:max(9px, 4.8cqw); letter-spacing:.25cqw; margin-top:-1cqw; line-height:1.1; }
+  .boot .bmsg { font-size:max(10px, 6.4cqw); min-height:2.4em; line-height:1.15; padding:0; display:flex; align-items:center; justify-content:center; }
+  .boot .bpct { font-size:max(9px, 5cqw); }
+  .boot .pb   { width:74%; height:max(4px,2.2cqw); }
+</style>
+</head>
+<body>
+<div id="radio">
+  <img id="radioimg" src="radio-nueva.png" alt="radio">
+  <div id="pantalla"></div>
+  <div id="panel"></div>
+  <div id="resizer">
+    <div class="rz-frame"></div>
+    <i class="rz-h tl" data-c="tl"></i><i class="rz-h tr" data-c="tr"></i>
+    <i class="rz-h bl" data-c="bl"></i><i class="rz-h br" data-c="br"></i>
+    <div class="rz-bar">
+      <div class="rz-hint">Arrastra una esquina para escalar</div>
+      <div class="rz-btns"><button id="rzReset">Restablecer</button><button id="rzDone">Listo</button></div>
+    </div>
+  </div>
+</div>
+
+<script>
+  // ===== MODELOS DE RADIO =====
+  // Cada modelo trae su imagen, su proporción (ancho/alto) y sus zonas (en % sobre la imagen).
+  // Se cambia desde Menú → Modelo radio, o pulsando la tecla M.
+  const MODELS = {
+    nueva: {
+      nombre: 'Nueva', img: 'radio-nueva.png', ratio: 0.3529, keyH: 2.93,
+      config: {
+      pantalla: { left: 29.15, top: 44.66, width: 39.48, height: 18.68 },   // pantalla TFT
+      mando:    { left: 18.45, top: 31.38, width: 24.35, height: 4.88 },   // mando superior (encendido / volumen)
+      ptt:      { left: 4.06, top: 49.48, width: 5.17, height: 10.42 },   // PTT lateral
+      skl:      { left: 22.14, top: 69.99, width: 14.76, height: 3.26 },   // softkey izquierda (Menú / OK)
+      skr:      { left: 62.36, top: 69.99, width: 13.84, height: 3.26 },   // softkey derecha (Atrás)
+      up:       { left: 44.83, top: 69.86, width: 9.78, height: 2.54 },   // cursor arriba
+      down:     { left: 44.83, top: 76.04, width: 9.78, height: 2.86 },   // cursor abajo
+      dl:       { left: 35.42, top: 72.59, width: 9.04, height: 3.39 },   // cursor izquierda (Atrás)
+      dr:       { left: 55.17, top: 72.59, width: 8.12, height: 3.39 },   // cursor derecha (OK)
+      ok:       { left: 44.83, top: 72.79, width: 9.23, height: 3.06 },   // centro del cursor (OK)
+      call:     { left: 22.14, top: 75.2, width: 16.61, height: 3.71 },   // tecla verde (OK)
+      end:      { left: 59.96, top: 75.2, width: 16.24, height: 3.71 }    // tecla roja (Inicio)
+    },
+      keypadCols: [[22.51, 15.87], [41.51, 16.05], [60.52, 15.68]],
+      keypadRows: [79.62, 83.14, 86.46, 89.84]
+    },
+    clasica: {
+      nombre: 'Clásica', img: 'radio-clasica.png', ratio: 0.2992, keyH: 2.43,
+      config: {
+        pantalla: { left: 29.05, top: 51.68, width: 51.58, height: 16.85 },  // pantalla TFT
+        mando:    { left: 16.9,  top: 36.7,  width: 25.9,  height: 5.7 },    // mando superior (encendido / volumen)
+        ptt:      { left: 1.8,   top: 50.2,  width: 9.0,   height: 14.5 },   // PTT lateral
+        skl:      { left: 24.32, top: 71.77, width: 16.67, height: 2.9 },    // softkey izquierda (Menú / OK)
+        skr:      { left: 68.24, top: 71.77, width: 16.9,  height: 2.9 },    // softkey derecha (Atrás)
+        up:       { left: 50.68, top: 71.97, width: 8.33,  height: 2.02 },   // cursor arriba
+        down:     { left: 50.68, top: 76.48, width: 8.33,  height: 2.02 },   // cursor abajo
+        dl:       { left: 43.24, top: 74.12, width: 6.76,  height: 2.36 },   // cursor izquierda (Atrás)
+        dr:       { left: 59.46, top: 74.12, width: 7.2,   height: 2.36 },   // cursor derecha (OK)
+        ok:       { left: 50.0,  top: 74.12, width: 9.46,  height: 2.36 },   // centro del cursor (OK)
+        call:     { left: 24.32, top: 75.34, width: 16.67, height: 3.37 },   // tecla verde (OK)
+        end:      { left: 68.24, top: 75.34, width: 16.9,  height: 3.37 }    // tecla roja (Inicio)
+      },
+      keypadCols: [[27.03, 16.22], [46.85, 16.22], [66.44, 16.44]],
+      keypadRows: [80.05, 83.56, 87.06, 90.5]
+    }
+  };
+  const MODEL_ORDER = ['nueva', 'clasica'];
+  let MODEL = MODELS.nueva;
+
+  // ===== SERVIDOR =====
+  // La app siempre se conecta al servidor de producción (no a localhost).
+  const BASE_URL = 'https://malagarp.orphixhosting.com';
+  const WS_URL = BASE_URL.replace(/^https:/, 'wss:').replace(/^http:/, 'ws:');
+  const WEB_NAME = BASE_URL.replace(/^https?:\/\//, '');
+  const DEVICE_NAME = 'Radio PC';
+
+  const { ipcRenderer } = require('electron');
+  const $ = id => document.getElementById(id);
+
+  // ===== IDENTIDAD DEL DISPOSITIVO =====
+  function getDeviceId() {
+    let id = localStorage.getItem('malaga_device_id');
+    if (!id) {
+      id = (crypto.randomUUID && crypto.randomUUID()) ||
+           'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+             const r = Math.random() * 16 | 0;
+             return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);
+           });
+      localStorage.setItem('malaga_device_id', id);
+    }
+    return id;
+  }
+  const DEVICE_ID = getDeviceId();
+
+  function loadSavedLink() {
+    try { return JSON.parse(localStorage.getItem('malaga_link') || 'null'); } catch { return null; }
+  }
+  function saveLink(info) {
+    if (info) localStorage.setItem('malaga_link', JSON.stringify(info));
+    else localStorage.removeItem('malaga_link');
+  }
+
+  // ===== ESTADO =====
+  let txAllChannels = false;
+  let txSource = null;
+  const S = {
+    on: false, view: 'off', nav: [], bootStage: 1, stageStart: 0, bootStart: 0,
+    vol: 6, light: 5, keytones: true,
+    tx: false, battery: null, toast: null,
+    zoom: false, confirmQrr: false, qrrView: null, qrrPrevZoom: false, channelPending: null,
+    ws: null, wsOpen: false,
+    update: { status: 'idle', currentVersion: '', version: null, percent: 0, error: null, manual: false },
+    link: { state: 'idle', code: null, info: null, error: null, expiresAt: 0 }
+  };
+  const savedLink = loadSavedLink();
+  if (savedLink) S.link = { state: 'linked', code: null, info: savedLink, error: null, expiresAt: 0 };
+
+  let bootTimer = null, toastTimer = null, codeTimer = null, pollTimer = null, retryTimer = null, wsTimer = null;
+  let qrrTimer = null, qrrTimeout = null, channelTimer = null;
+  let registerBusy = false;
+
+  // ===== COLOCAR ELEMENTOS =====
+  function colocar(el, c) {
+    el.style.left = c.left + '%'; el.style.top = c.top + '%';
+    el.style.width = c.width + '%'; el.style.height = c.height + '%';
+  }
+  const keyEls = [];
+  Object.keys(MODELS.nueva.config).filter(k => k !== 'pantalla').forEach(k => {
+    const d = document.createElement('div');
+    d.className = 'hot'; d.id = k;
+    $('radio').appendChild(d);
+  });
+  for (let i = 0; i < 12; i++) {
+    const d = document.createElement('div');
+    d.className = 'hot key'; d.dataset.key = '123456789*0#'[i];
+    d.addEventListener('click', () => { if (S.on && S.view === 'ready') keyTone(); });
+    $('radio').appendChild(d);
+    keyEls.push(d);
+  }
+  $('mando').title = 'Encender / apagar (rueda = volumen)';
+
+  // Zona clicable sobre la pantalla: se crea igual que los botones (.hot), que sí
+  // reciben el clic en la ventana sin marco. Pulsar = ampliar / reducir.
+  (function () {
+    const d = document.createElement('div');
+    d.className = 'hot'; d.id = 'scrhot';
+    d.style.zIndex = '5';
+    d.style.borderRadius = '1.5% / 1.4%';
+    d.title = 'Pulsa para ampliar / reducir';
+    d.addEventListener('click', e => onScreenClick(e));
+    $('radio').appendChild(d);
+  })();
+
+  // Aplica un modelo: cambia imagen, proporción de la ventana y recoloca pantalla y botones.
+  function applyModel(id, persist = true) {
+    const m = MODELS[id];
+    if (!m) return;
+    MODEL = m;
+    document.documentElement.style.setProperty('--ratio', m.ratio);
+    $('radioimg').src = m.img;
+    colocar($('pantalla'), m.config.pantalla);
+    colocar($('scrhot'), m.config.pantalla);
+    Object.keys(m.config).filter(k => k !== 'pantalla').forEach(k => colocar($(k), m.config[k]));
+    keyEls.forEach((d, i) => {
+      const r = Math.floor(i / 3), c = i % 3;
+      colocar(d, { left: m.keypadCols[c][0], top: m.keypadRows[r], width: m.keypadCols[c][1], height: m.keyH });
+    });
+    if (persist) { try { localStorage.setItem('malaga_model', id); } catch {} }
+    ipcRenderer.invoke('set-model', m.ratio).catch(() => {});
+  }
+  function toggleModel() {
+    const cur_ = MODEL_ORDER.findIndex(id => MODELS[id] === MODEL);
+    const next = MODEL_ORDER[(cur_ + 1) % MODEL_ORDER.length];
+    applyModel(next);
+    beep(1000, .08); beep(1400, .1, 'sine', .25, .09);
+    toast('Modelo: ' + MODELS[next].nombre, 1400);
+  }
+  (function () {
+    let saved = null;
+    try { saved = localStorage.getItem('malaga_model'); } catch {}
+    applyModel(MODELS[saved] ? saved : 'nueva', false);
+  })();
+
+  // ===== AJUSTAR TAMAÑO =====
+  // El tamaño lo controla el proceso principal (ventana); aquí solo se muestra el marco
+  // con las esquinas y se avisa de qué esquina se arrastra. Se guarda solo al soltar.
+  let resizing = false;
+  function setResizeMode(on) {
+    resizing = on;
+    $('resizer').classList.toggle('on', on);
+    if (!on) document.querySelectorAll('.rz-h.drag').forEach(el => el.classList.remove('drag'));
+  }
+  function startResizeMode() {
+    S.nav = [];
+    S.zoom = false;           // el panel ampliado se oculta mientras se ajusta
+    setResizeMode(true);
+    render();
+  }
+  document.querySelectorAll('.rz-h').forEach(el => {
+    el.addEventListener('mousedown', e => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      el.classList.add('drag');
+      ipcRenderer.send('resize-start', el.dataset.c);
+    });
+  });
+  window.addEventListener('mouseup', () => {
+    document.querySelectorAll('.rz-h.drag').forEach(el => el.classList.remove('drag'));
+    if (resizing) ipcRenderer.send('resize-end');
+  });
+  $('rzDone').addEventListener('click', () => setResizeMode(false));
+  $('rzReset').addEventListener('click', () => { ipcRenderer.invoke('resize-reset').catch(() => {}); });
+
+  // ===== AUDIO =====
+  let ac;
+  function audio() {
+    if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)();
+    if (ac.state === 'suspended') ac.resume();
+    return ac;
+  }
+  function beep(f, d = 0.08, type = 'sine', g = 0.25, t0 = 0) {
+    if (S.vol === 0) return;
+    const a = audio(), o = a.createOscillator(), gn = a.createGain();
+    const v = g * (S.vol / 10), t = a.currentTime + t0;
+    o.type = type; o.frequency.value = f;
+    gn.gain.setValueAtTime(v, t);
+    gn.gain.exponentialRampToValueAtTime(0.0001, t + d);
+    o.connect(gn); gn.connect(a.destination);
+    o.start(t); o.stop(t + d + 0.02);
+  }
+  const keyTone = () => { if (S.keytones) beep(1200, 0.03, 'square', 0.12); };
+
+  // ===== UTILIDADES =====
+  const clock = () => new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+  const cur = () => S.nav[S.nav.length - 1];
+  const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  // ===== PTT CONFIGURADO EN LA PDA =====
+  const DEFAULT_PTT_KEY = 'KeyF';
+  const DEFAULT_PTT_ALL_KEY = 'KeyJ';
+  function pttKeyCode() {
+    return (S.link.info && S.link.info.pttKey) || DEFAULT_PTT_KEY;
+  }
+  function pttAllKeyCode() {
+    return (S.link.info && S.link.info.pttAllKey) || DEFAULT_PTT_ALL_KEY;
+  }
+  function sendPttKeyConfig() {
+    ipcRenderer.send('ptt-key-config', { pttKey: pttKeyCode(), pttAllKey: pttAllKeyCode() });
+  }
+  sendPttKeyConfig();
+  function pttMode() {
+    return (S.link.info && S.link.info.pttMode) === 'toggle' ? 'toggle' : 'hold';
+  }
+  function pttKeyLabel(code = pttKeyCode()) {
+    const map = {
+      Space: 'ESPACIO', Enter: 'ENTER', Tab: 'TAB', Escape: 'ESC', Backspace: 'BORRAR',
+      Delete: 'SUPR', CapsLock: 'BLOQ MAYUS',
+      ShiftLeft: 'L-SHIFT', ShiftRight: 'R-SHIFT',
+      ControlLeft: 'L-CTRL', ControlRight: 'R-CTRL',
+      AltLeft: 'L-ALT', AltRight: 'R-ALT',
+      ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→',
+      Backquote: '`', Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']',
+      Backslash: '\\', Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/'
+    };
+    if (map[code]) return map[code];
+    if (code.startsWith('Key')) return code.slice(3).toUpperCase();
+    if (code.startsWith('Digit')) return code.slice(5);
+    return code;
+  }
+  const pttModeLabel = () => pttMode() === 'toggle' ? 'ALTERNAR' : 'MANTENER';
+
+  function toast(html, ms = 1400) {
+    S.toast = html; render();
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { S.toast = null; render(); }, ms);
+  }
+
+  // ===== ACTUALIZACIONES =====
+  function updateStatusText() {
+    const u = S.update;
+    if (u.status === 'checking') return 'Buscando…';
+    if (u.status === 'available') return 'v' + (u.version || '?') + ' disponible';
+    if (u.status === 'downloading') return 'Descargando ' + (u.percent || 0) + '%';
+    if (u.status === 'downloaded') return 'Lista para instalar';
+    if (u.status === 'not-available') return 'Al día';
+    if (u.status === 'error') return 'Error';
+    if (u.status === 'disabled') return 'No disponible';
+    return 'Sin comprobar';
+  }
+
+  function updateBadge() {
+    const u = S.update;
+    if (u.status === 'downloading') return (u.percent || 0) + '%';
+    if (u.status === 'downloaded') return 'LISTA';
+    if (u.status === 'available') return 'v' + (u.version || '');
+    if (u.status === 'error') return '!';
+    return '';
+  }
+
+  function updateItems() {
+    const u = S.update;
+    const items = [
+      { label: 'Versión actual', val: () => u.currentVersion || '—' },
+      { label: 'Estado', val: () => updateStatusText() }
+    ];
+    if (u.version && u.status !== 'not-available') {
+      items.push({ label: 'Nueva versión', val: () => 'v' + u.version });
+    }
+    if (u.status === 'downloading') {
+      items.push({ label: 'Descargando', val: () => (u.percent || 0) + '%' });
+    }
+    if (u.status === 'downloaded') {
+      items.push({ label: 'Reiniciar e instalar', act: installUpdate });
+    }
+    if (u.status === 'error' && u.error) {
+      items.push({ label: 'Detalle', val: () => u.error });
+    }
+    if (u.status !== 'checking' && u.status !== 'downloading' && u.status !== 'disabled' && u.status !== 'downloaded') {
+      items.push({ label: u.status === 'error' ? 'Reintentar' : 'Buscar actualización', act: checkUpdates });
+    }
+    return items;
+  }
+
+  function openUpdates() {
+    openList('Actualizaciones', updateItems());
+  }
+
+  function checkUpdates() {
+    const u = S.update;
+    if (u.status === 'disabled') { toast('Solo disponible en la app instalada', 2200); return; }
+    if (u.status === 'checking') { toast('Buscando actualizaciones…', 1200); return; }
+    if (u.status === 'downloading') { toast('Descargando actualización…', 1400); return; }
+    if (u.status === 'downloaded') { toast('Reinicia para instalar la actualización', 1800); return; }
+    ipcRenderer.send('update-check');
+    toast('Buscando actualizaciones…', 1400);
+  }
+
+  function installUpdate() {
+    if (S.update.status !== 'downloaded') { toast('No hay actualización lista', 1600); return; }
+    sendPtt('up', txAllChannels);
+    S.tx = false;
+    txAllChannels = false;
+    txSource = null;
+    ipcRenderer.send('update-install');
+    toast('Reiniciando para instalar…', 2000);
+  }
+
+  // Mantiene sincronizada la pantalla de actualizaciones mientras cambia el estado.
+  function refreshUpdateList() {
+    for (const v of S.nav) {
+      if (v.title === 'Actualizaciones') {
+        const prevLabel = v.items[v.idx] && v.items[v.idx].label;
+        v.items = updateItems();
+        const same = v.items.findIndex(it => it.label === prevLabel);
+        v.idx = same >= 0 ? same : Math.min(v.idx, Math.max(0, v.items.length - 1));
+      }
+    }
+  }
+
+  let updateRenderTimer = null;
+  function applyUpdateStatus(st) {
+    const prev = S.update;
+    S.update = { ...S.update, ...st };
+    refreshUpdateList();
+    const changed = prev.status !== S.update.status;
+    if (changed && S.on && S.view === 'ready') {
+      if (S.update.status === 'available') {
+        beep(1100, .08); beep(1500, .1, 'sine', .25, .09);
+        toast('Actualización v' + esc(S.update.version || '') + ' disponible', 2600);
+      } else if (S.update.status === 'downloaded') {
+        beep(1200, .1); beep(1600, .12, 'sine', .25, .11);
+        toast('Actualización lista · Menú → Actualizaciones', 3200);
+      } else if (S.update.status === 'not-available' && S.update.manual) {
+        toast('Ya tienes la última versión', 2200);
+      } else if (S.update.status === 'error' && prev.status !== 'idle' && S.update.manual) {
+        toast('Error al actualizar', 2600);
+      }
+    }
+    // download-progress emite muchas veces por segundo: agrupamos los repintados.
+    if (S.on && S.view === 'ready' && !updateRenderTimer) {
+      updateRenderTimer = setTimeout(() => {
+        updateRenderTimer = null;
+        if (S.on && S.view === 'ready') render();
+      }, 250);
+    }
+  }
+
+  // ===== VINCULACIÓN CON LA WEB =====
+  function setLinkState(state, extra = {}) {
+    S.link = { state, code: null, info: null, error: null, expiresAt: 0, ...extra };
+  }
+
+  async function registerCode() {
+    if (S.link.state === 'linked' || registerBusy) return;
+    registerBusy = true;
+    clearTimeout(codeTimer);
+    clearTimeout(retryTimer);
+    setLinkState('registering');
+    render();
+    try {
+      const res = await fetch(BASE_URL + '/api/devices/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ deviceId: DEVICE_ID, deviceName: DEVICE_NAME })
+      });
+      let data = {};
+      try { data = await res.json(); } catch {}
+      if (!res.ok) throw new Error(data.error || data.message || ('HTTP ' + res.status));
+      if (S.link.state === 'linked') return;
+      if (data.activeLink) { onLinked(data.activeLink); return; }
+      if (!data.code) throw new Error('El servidor no devolvió ningún código');
+      setLinkState('waiting', {
+        code: data.code,
+        expiresAt: Date.now() + (Number(data.expiresIn) || 600) * 1000
+      });
+      S.zoom = true;
+      if (S.view !== 'boot') S.view = 'ready';
+      S.nav = [];
+      scheduleCodeRefresh();
+      render();
+      beep(900, .08); beep(1300, .1, 'sine', .25, .09);
+    } catch (e) {
+      if (S.link.state === 'linked') return;
+      setLinkState('error', { error: e.message || 'Sin conexión con el servidor' });
+      S.zoom = true;
+      if (S.view !== 'boot') S.view = 'ready';
+      render();
+      retryTimer = setTimeout(() => { if (S.on) registerCode(); }, 10000);
+    } finally {
+      registerBusy = false;
+    }
+  }
+
+  function scheduleCodeRefresh() {
+    clearTimeout(codeTimer);
+    if (S.link.state !== 'waiting') return;
+    const ms = Math.max(30000, S.link.expiresAt - Date.now() - 45000);
+    codeTimer = setTimeout(() => {
+      if (S.link.state === 'waiting' && S.on) registerCode();
+    }, ms);
+  }
+
+  async function checkStatus() {
+    if (!S.on) return;
+    try {
+      const res = await fetch(BASE_URL + '/api/devices/status/' + encodeURIComponent(DEVICE_ID), { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.linked && data.link) {
+        if (S.link.state !== 'linked' || JSON.stringify(data.link) !== JSON.stringify(S.link.info)) onLinked(data.link);
+      } else if (S.link.state === 'linked') {
+        onUnlinked(false);
+      }
+    } catch {}
+  }
+
+  function startPolling() {
+    clearInterval(pollTimer);
+    pollTimer = setInterval(checkStatus, 5000);
+  }
+
+  function connectWS() {
+    if (S.ws && (S.ws.readyState === 0 || S.ws.readyState === 1)) return;
+    clearTimeout(wsTimer);
+    let ws;
+    try { ws = new WebSocket(WS_URL); } catch { scheduleReconnect(); return; }
+    S.ws = ws;
+    ws.onopen = () => {
+      S.wsOpen = true;
+      try { ws.send(JSON.stringify({ type: 'device_register', deviceId: DEVICE_ID })); } catch {}
+      render();
+    };
+    ws.onmessage = ev => {
+      let msg;
+      try { msg = JSON.parse(ev.data); } catch { return; }
+      if (msg.type === 'device_status') {
+        if (msg.link) {
+          // Evita re-registrar en bucle cuando el estado recibido no cambia.
+          if (S.link.state !== 'linked' || JSON.stringify(msg.link) !== JSON.stringify(S.link.info)) onLinked(msg.link);
+        }
+        else if (S.link.state === 'linked') onUnlinked(false);
+        else if (S.link.state !== 'waiting' && S.link.state !== 'registering') registerCode();
+      } else if (msg.type === 'device_linked') {
+        if (msg.link) onLinked(msg.link);
+      } else if (msg.type === 'device_channel_error') {
+        clearTimeout(channelTimer);
+        S.channelPending = null;
+        beep(320, .3, 'square', .25);
+        toast(msg.error || 'No se pudo cambiar de canal', 2400);
+        render();
+      } else if (msg.type === 'device_channel_ack') {
+        if (S.channelPending) render();
+      } else if (msg.type === 'device_unlinked') {
+        onUnlinked(false);
+      } else if (msg.type === 'qrr_ack') {
+        clearTimeout(qrrTimeout);
+        beep(1500, .12, 'square', .3); beep(1900, .12, 'square', .3, .13);
+        setQrrView({ mode: 'sent', at: clock() }, 4000);
+      } else if (msg.type === 'qrr_error') {
+        clearTimeout(qrrTimeout);
+        beep(320, .3, 'square', .25);
+        setQrrView({ mode: 'error', msg: msg.error || 'No se pudo enviar el QRR' });
+      } else if (msg.type === 'qrr') {
+        const myName = S.link.info && S.link.info.userName;
+        if (msg.agente && msg.agente !== myName && S.on && S.view === 'ready') {
+          for (let k = 0; k < 3; k++) {
+            beep(900, .15, 'square', .3, k * .4);
+            beep(650, .15, 'square', .3, k * .4 + .2);
+          }
+          if (!(S.qrrView && S.qrrView.mode === 'sending')) {
+            if (!S.qrrView) S.qrrPrevZoom = S.zoom;
+            S.zoom = true; S.nav = []; S.confirmQrr = false;
+            setQrrView({ mode: 'incoming', agente: msg.agente, faccion: msg.faccion, at: clock() }, 8000);
+          } else {
+            toast('QRR: ' + esc(msg.agente), 3000);
+          }
+        }
+      }
+    };
+    ws.onclose = () => {
+      if (ws === S.ws) { S.ws = null; S.wsOpen = false; render(); }
+      scheduleReconnect();
+    };
+    ws.onerror = () => { try { ws.close(); } catch {} };
+  }
+
+  function scheduleReconnect() {
+    clearTimeout(wsTimer);
+    wsTimer = setTimeout(() => { if (S.on) connectWS(); }, 3000);
+  }
+
+  function onLinked(info) {
+    const first = S.link.state !== 'linked';
+    const prev = S.link.info;
+    setLinkState('linked', { info });
+    sendPttKeyConfig();
+    saveLink(info);
+    clearTimeout(codeTimer);
+    clearTimeout(retryTimer);
+    if (S.ws && S.ws.readyState === 1) {
+      try { S.ws.send(JSON.stringify({ type: 'device_register', deviceId: DEVICE_ID })); } catch {}
+    }
+    if (first) {
+      S.zoom = false;
+      S.nav = [];
+      S.tx = false;
+      S.confirmQrr = false;
+      S.qrrView = null;
+      S.view = 'ready';
+      beep(1000, .1); beep(1400, .12, 'sine', .25, .11);
+      toast('Vinculado: ' + esc(info.userName || 'Usuario'), 2200);
+    } else if (info && prev && (prev.pttKey !== info.pttKey || prev.pttAllKey !== info.pttAllKey || prev.pttMode !== info.pttMode)) {
+      beep(1100, .07); beep(1500, .09, 'sine', .25, .08);
+      toast('PTT radio [' + esc(pttKeyLabel(info.pttKey || DEFAULT_PTT_KEY)) + '] · general [' + esc(pttKeyLabel(info.pttAllKey || DEFAULT_PTT_ALL_KEY)) + '] · ' + (info.pttMode === 'toggle' ? 'ALTERNAR' : 'MANTENER'), 2600);
+    }
+    const pending = S.channelPending;
+    if (pending && info && String(info.radioChannel || '').trim().toLowerCase() === String(pending.channel).trim().toLowerCase()) {
+      clearTimeout(channelTimer);
+      S.channelPending = null;
+      beep(1200, .09); beep(1600, .11, 'sine', .25, .1);
+      toast('Canal: ' + esc(pending.channel), 1800);
+    }
+    render();
+  }
+
+  function onUnlinked(manual) {
+    const wasLinked = S.link.state === 'linked';
+    setLinkState('idle');
+    saveLink(null);
+    S.tx = false;
+    S.confirmQrr = false;
+    S.qrrView = null;
+    clearTimeout(qrrTimer); clearTimeout(qrrTimeout);
+    S.nav = [];
+    S.zoom = true;
+    S.view = 'ready';
+    if (wasLinked) {
+      beep(700, .12, 'square', .2);
+      toast(manual ? 'Dispositivo desvinculado' : 'Sesión cerrada en la web', 2000);
+    }
+    render();
+    if (S.on) registerCode();
+  }
+
+  async function unlinkDevice() {
+    try {
+      await fetch(BASE_URL + '/api/devices/unlink', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ deviceId: DEVICE_ID })
+      });
+    } catch {}
+    onUnlinked(true);
+  }
+
+  async function copyCode() {
+    const code = S.link.code;
+    if (!code) { toast('No hay código que copiar'); return; }
+    try {
+      await navigator.clipboard.writeText(code);
+      toast('Código copiado', 1300);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = code;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); toast('Código copiado', 1300); }
+      catch { toast(code, 1600); }
+      ta.remove();
+    }
+  }
+
+  // ===== QRR DESDE LA RADIO =====
+  function confirmQrr() {
+    if (S.link.state !== 'linked') { toast('Vincula el dispositivo primero', 1800); return; }
+    S.nav = [];
+    S.confirmQrr = true;
+    beep(800, .08);
+    render();
+  }
+
+  function setQrrView(v, ms) {
+    clearTimeout(qrrTimer);
+    S.qrrView = v;
+    if (v && ms) qrrTimer = setTimeout(closeQrrView, ms);
+    render();
+  }
+  function closeQrrView() {
+    clearTimeout(qrrTimer); clearTimeout(qrrTimeout);
+    const was = S.qrrView;
+    S.qrrView = null;
+    if (was && was.mode === 'incoming' && S.link.state === 'linked') S.zoom = !!S.qrrPrevZoom;
+    render();
+  }
+
+  function sendQrr() {
+    S.confirmQrr = false;
+    S.nav = [];
+    if (S.link.state !== 'linked') { setQrrView({ mode: 'error', msg: 'Vincula el dispositivo primero' }); return; }
+    if (!S.ws || S.ws.readyState !== 1) { setQrrView({ mode: 'error', msg: 'Sin conexión con el servidor' }); return; }
+    try {
+      S.ws.send(JSON.stringify({ type: 'device_qrr', deviceId: DEVICE_ID }));
+      beep(1000, .1, 'square', .25);
+      setQrrView({ mode: 'sending' });
+      clearTimeout(qrrTimeout);
+      qrrTimeout = setTimeout(() => {
+        if (S.qrrView && S.qrrView.mode === 'sending') setQrrView({ mode: 'error', msg: 'El servidor no respondió' });
+      }, 6000);
+    } catch {
+      setQrrView({ mode: 'error', msg: 'No se pudo enviar el QRR' });
+    }
+  }
+
+  function sendPtt(state, allChannels = false) {
+    if (!S.ws || S.ws.readyState !== 1) return false;
+    try {
+      S.ws.send(JSON.stringify({ type: 'ptt', deviceId: DEVICE_ID, state, allChannels }));
+      return true;
+    } catch { return false; }
+  }
+
+  // ===== RENDER =====
+  function statusBar() {
+    const linked = S.link.state === 'linked';
+    let tag, cls = '';
+    if (linked) { tag = S.tx ? 'Transmitiendo' : 'Vinculado'; if (S.tx) cls = 'tx'; }
+    else if (S.link.state === 'error') { tag = 'Sin red'; cls = 'off'; }
+    else { tag = 'Sin vincular'; cls = 'off'; }
+    const bat = S.battery == null ? '' :
+      `<div class="bat ${S.battery < 20 ? 'low' : ''}"><b class="batfill" style="width:${Math.max(0, S.battery)}%"></b></div>`;
+    return `<div class="st">
+      <span class="conn ${S.wsOpen ? 'on' : ''}">${S.wsOpen ? 'En línea' : 'Sin conexión'}</span>
+      <span class="tag ${cls}">${tag}</span>
+      <span class="clk">${clock()}</span>${bat}
+    </div>`;
+  }
+
+  function homeView() {
+    const info = S.link.info || {};
+    const name = info.userName || '';
+    const pending = S.channelPending;
+    const channel = pending ? pending.channel : (info.radioChannel || 'Sin canal');
+    const faction = info.faction ? String(info.faction).toUpperCase() : '';
+    const who = [name, faction].filter(Boolean).map(esc).join(' · ');
+    let act;
+    if (S.tx) act = `<div class="act tx"><span>TX</span> Transmitiendo <div class="bars"><i></i><i></i><i></i><i></i></div></div>`;
+    else if (pending) act = `<div class="act"><span>…</span> Cambiando canal</div>`;
+    else if (!S.wsOpen) act = `<div class="act"><span>!</span> Sin conexión</div>`;
+    else act = `<div class="act"><span>OK</span> En espera</div>`;
+    return `${statusBar()}
+      <div class="main">
+        <div class="cap">Canal</div>
+        <div class="chn ${String(channel).length <= 8 ? '' : (String(channel).length <= 12 ? 'm' : 's')}">${esc(channel)}</div>
+        ${who ? `<div class="who">${who}</div>` : ''}
+        <div class="dest">PTT [${esc(pttKeyLabel())}] · ${pttModeLabel()}</div>
+        ${act}
+      </div>
+      <div class="soft"><span class="l">Menú</span><span class="r">Radios</span></div>`;
+  }
+
+  function qrrConfirmView() {
+    const i = S.link.info || {};
+    const who = [i.userName, i.faction && String(i.faction).toUpperCase()].filter(Boolean).map(esc).join(' · ');
+    return `${statusBar()}
+      <div class="main qrrm">
+        <div class="qicon">!</div>
+        <div class="qtit">ALERTA QRR</div>
+        ${who ? `<div class="qwho">${who}</div>` : ''}
+        <div class="dest">Se avisará a todos los agentes conectados</div>
+        <div class="act tx"><span>!</span> ¿Enviar alerta?</div>
+      </div>
+      <div class="soft"><span class="l" style="color:var(--bad)">Enviar</span><span class="r">Cancelar</span></div>`;
+  }
+
+  function qrrStatusView() {
+    const v = S.qrrView;
+    let main, l = '', r = 'Cerrar';
+    if (v.mode === 'sending') {
+      main = `<div class="main qrrm"><div class="spin"></div><div class="qtit">ENVIANDO</div><div class="dest">Transmitiendo alerta al servidor…</div></div>`;
+      r = '';
+    } else if (v.mode === 'sent') {
+      const i = S.link.info || {};
+      main = `<div class="main qrrm"><div class="qicon ok">✓</div><div class="qtit ok">QRR ENVIADO</div>
+        <div class="qwho">${esc(i.userName || '')}</div><div class="dest">Alerta entregada · ${esc(v.at)}</div></div>`;
+    } else if (v.mode === 'error') {
+      main = `<div class="main qrrm"><div class="qicon">✕</div><div class="qtit">NO ENVIADO</div>
+        <div class="dest">${esc(v.msg || 'No se pudo enviar el QRR')}</div></div>`;
+      l = 'Reintentar';
+    } else { // incoming
+      main = `<div class="main qrrm qin"><div class="qicon">!</div><div class="qtit">QRR</div>
+        <div class="qwho">${esc(v.agente)}</div>${v.faccion ? `<div class="dest">${esc(String(v.faccion).toUpperCase())}</div>` : ''}
+        <div class="dest">Solicita ayuda · ${esc(v.at)}</div></div>`;
+    }
+    return `${statusBar()}${main}<div class="soft"><span class="l">${l}</span><span class="r">${r}</span></div>`;
+  }
+
+  function linkView() {
+    const L = S.link;
+    let body = '';
+    if (L.state === 'error') {
+      body = `<div class="wait" style="animation:none;color:var(--bad)">SIN CONEXIÓN</div>
+        <div class="sub">${esc(L.error)}</div>
+        <div class="hint">Reintentando automáticamente…</div>`;
+    } else if (L.state === 'registering' || !L.code) {
+      body = `<div class="pb"><i></i></div><div class="sub">Solicitando código seguro…</div>`;
+    } else {
+      body = `<div class="sub">Introduce este código en la web</div>
+        <div class="codebox linkcode" title="Clic para copiar">${esc(L.code)}</div>
+        <div class="url">${esc(WEB_NAME).replace(/\./g, '.<wbr>')}</div>
+        <div class="hint">PDA → “Radio PC”</div>
+        <div class="wait">● Esperando vinculación…</div>`;
+    }
+    return `${statusBar()}
+      <div class="boot linkview">
+        <div class="logo">VINCULAR</div>
+        ${body}
+      </div>
+      <div class="soft"><span class="l">${L.code ? 'Copiar' : 'Reintentar'}</span><span class="r">${S.zoom ? 'Reducir' : 'Ampliar'}</span></div>`;
+  }
+
+const ALERT = '<svg class="al" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>';
+const FOLDER = '<svg class="fo" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
+  function listView(v) {
+    const n = v.items.length, win = FS_LEVELS[fsIdx].win;
+    const start = Math.max(0, Math.min(v.idx - 2, n - win));
+    const rows = v.items.slice(start, start + win).map((it, k) => {
+      const i = start + k, val = it.val ? it.val() : '';
+      const sub = !!it.folder || [openDevice, openInfo, openUpdates, openRadios, openModels].includes(it.act);
+      return `<div class="row ${i === v.idx ? 'sel' : ''}"><span class="num">${i + 1}</span>${it.icon ? it.icon : (sub ? FOLDER : '')}<span class="lb">${esc(it.label)}</span><em>${esc(val)}</em></div>`;
+    }).join('');
+    const shown = Math.min(win, n);
+    const sb = n > win
+      ? `<div class="sb"><i style="top:${(start / n) * 100}%;height:${(shown / n) * 100}%"></i></div>` : '';
+    return `${statusBar()}<div class="title"><span class="tl">${v.title === 'Menú' ? '' : FOLDER}<span class="tt">${esc(v.title)}</span></span><span class="pg">${v.idx + 1}/${n}</span></div>
+      <div class="list">${rows}${sb}</div>
+      <div class="soft"><span class="l">${v.items[v.idx] && v.items[v.idx].act ? 'Selec.' : ''}</span><span class="r">Atrás</span></div>`;
+  }
+
+  // ===== ARRANQUE (pantallas de carga) =====
+  const BOOT_MS = 8000;
+  const BOOT_STEPS = [
+    [0,    'Iniciando sistema…'],
+    [0.17, 'Estableciendo canal seguro…'],
+    [0.34, 'Conectando con servidores de Málaga…'],
+    [0.50, 'Autenticando dispositivo…'],
+    [0.68, 'Sincronizando canales…'],
+    [0.84, 'Cargando datos del agente…'],
+    [0.95, 'Listo para operar']
+  ];
+  function bootPct() { return Math.min(1, (Date.now() - (S.bootStart || Date.now())) / BOOT_MS); }
+  function bootMsg(p) { let m = BOOT_STEPS[0][1]; for (const [t, s] of BOOT_STEPS) if (p >= t) m = s; return m; }
+  function bootView() {
+    const p = bootPct(), pct = Math.round(p * 100);
+    const head = S.bootStage === 2
+      ? `<img class="mint" src="ministerio-interior.png" alt="" onerror="this.style.display='none'">`
+      : `<img class="blogo" src="icon.png" alt=""><div class="bt">MÁLAGA RADIO</div><div class="bs">Sistema de comunicaciones</div>`;
+    const ver = S.update.currentVersion ? ' · v' + esc(S.update.currentVersion) : '';
+    return `<div class="boot">${head}<div class="bmsg">${bootMsg(p)}</div>
+      <div class="pb"><i class="bootfill" style="width:${pct}%"></i></div>
+      <div class="bpct"><span class="bn">${pct}%</span>${ver}</div></div>`;
+  }
+  // Actualiza texto y barra sin repintar la pantalla (evita parpadeos)
+  setInterval(() => {
+    if (!S.on || S.view !== 'boot') return;
+    const p = bootPct(), pct = Math.round(p * 100), m = bootMsg(p);
+    document.querySelectorAll('.bootfill').forEach(e => { e.style.width = pct + '%'; });
+    document.querySelectorAll('.bn').forEach(e => { e.textContent = pct + '%'; });
+    document.querySelectorAll('.bmsg').forEach(e => { if (e.textContent !== m) e.textContent = m; });
+  }, 200);
+
+  // Ensancha la ventana cuando se amplía la pantalla (panel junto a la radio)
+  const PANEL_EXTRA = 312;
+  let expanded = false;
+  function syncWindow() {
+    const want = !!(S.on && S.zoom);
+    if (want === expanded) return;
+    expanded = want;
+    if (!want) document.body.classList.remove('exp-left');
+    ipcRenderer.invoke('set-expanded', want, PANEL_EXTRA).then(side => {
+      document.body.classList.toggle('exp-left', want && side === 'left');
+    }).catch(() => {});
+  }
+
+  function render() {
+    const p = $('pantalla'), q = $('panel');
+    p.classList.toggle('on', S.on);
+    q.classList.toggle('on', S.on && !!S.zoom);
+    const f = `brightness(${0.45 + 0.11 * S.light})`;
+    p.style.filter = f; q.style.filter = f;
+    syncWindow();
+    if (!S.on) { p.innerHTML = ''; q.innerHTML = ''; return; }
+    let html;
+    if (S.view === 'boot') html = bootView();
+    else if (S.view === 'bye') html = `<div class="boot"><img class="blogo" src="icon.png" alt=""><div class="bt">MÁLAGA RADIO</div><div class="bmsg">Cerrando canales seguros…</div></div>`;
+    else if (S.qrrView) html = qrrStatusView();
+    else if (S.confirmQrr) html = qrrConfirmView();
+    else if (cur()) html = listView(cur());
+    else if (S.link.state === 'linked') html = homeView();
+    else html = linkView();
+    if (S.toast) html += `<div class="toast">${S.toast}</div>`;
+    const out = `<div class="scr">${html}</div>`;
+    p.innerHTML = out;
+    q.innerHTML = S.zoom ? out : '';
+  }
+
+  // ===== TAMAÑO DE LETRA (configurable, se recuerda) =====
+  const FS_LEVELS = [
+    { n: 'Pequeña',    v: 1.15, win: 6 },
+    { n: 'Normal',     v: 1.4,  win: 6 },
+    { n: 'Grande',     v: 1.65, win: 6 },
+    { n: 'Muy grande', v: 1.9,  win: 5 }
+  ];
+  let fsIdx = 1;
+  try { const sv = parseInt(localStorage.getItem('malaga_fs'), 10); if (sv >= 0 && sv < FS_LEVELS.length) fsIdx = sv; } catch {}
+  function applyFs() {
+    document.documentElement.style.setProperty('--fs', FS_LEVELS[fsIdx].v);
+    document.body.classList.toggle('fs-big', FS_LEVELS[fsIdx].v >= 1.6);
+  }
+  function cycleFs() {
+    fsIdx = (fsIdx + 1) % FS_LEVELS.length;
+    try { localStorage.setItem('malaga_fs', String(fsIdx)); } catch {}
+    applyFs();
+    beep(1000, .05);
+  }
+  applyFs();
+
+  // ===== PANTALLA RETRO =====
+  let retro = true;
+  try { if (localStorage.getItem('malaga_retro') === '0') retro = false; } catch {}
+  document.body.classList.toggle('retro', retro);
+  function toggleRetro() {
+    retro = !retro;
+    document.body.classList.toggle('retro', retro);
+    try { localStorage.setItem('malaga_retro', retro ? '1' : '0'); } catch {}
+  }
+
+  // ===== MENÚS =====
+  function openList(title, items) { S.nav.push({ title, items, idx: 0 }); }
+  function goHome() { S.nav = []; }
+
+  // ===== CATEGORÍAS DE RADIOS DE LAS PDA =====
+  // Mismas categorías y canales que aparecen en la pestaña "Radios" de cada PDA.
+  const RADIOS_PDA = [
+    { key: 'conjuntas', nombre: 'Radio Conjunta', grupos: [
+      ['Radio Conjunta', [
+        { canal: 'EMERGENCIA', etiqueta: 'EMERGENCIA' },
+        { canal: 'INTER-SERVICIOS', etiqueta: 'INTER-SERVICIOS' },
+        { canal: 'COORDINACION', etiqueta: 'COORDINACION' },
+        { canal: 'C4', etiqueta: 'C4 — Mando' },
+        { canal: '112', etiqueta: '112 — Emergencias' }
+      ]]
+    ]},
+    { key: 'gc', nombre: 'Guardia Civil', grupos: [
+      ['SALA', [{ canal: 'GC-SALA', etiqueta: 'GC-SALA — Esperando asignación' }]],
+      ['Frecuencia General', ['COS']],
+      ['Seguridad Ciudadana', ['CHARLIE-10', 'CHARLIE-20', 'CHARLIE-30', 'CHARLIE-40', 'CHARLIE-50']],
+      ['SECRETA', ['SIERRA-10', 'SIERRA-20']],
+      ['TÁCTICOS', [{ canal: 'CENTRAL', etiqueta: 'Central' }, { canal: 'TACTICO-1', etiqueta: 'Tactico-1' }, { canal: 'TACTICO-2', etiqueta: 'Tactico-2' }, { canal: 'TACTICO-3', etiqueta: 'Táctico-3' }]],
+      ['SUBDIVISIONES / COTA', ['DELTA-10', 'DELTA-20', 'DELTA-30', 'DELTA-40']]
+    ]},
+    { key: 'cnp', nombre: 'Cuerpo Nacional de Policía', grupos: [
+      ['Cuerpo Nacional de Policía', ['H-50', { canal: 'SALA-', sub: 'Esperando asignación…' }, 'SC-']],
+      ['Zonas', ['Z-1', 'Z-2', 'Z-10', 'Z-20', 'Z-30', 'Z-40', 'Z-51', 'Z-60', 'Z-70']],
+      ['UIP', ['MARTE-50', 'PUMA-10', 'PUMA-20', 'PUMA-30', 'PUMA-40']],
+      ['UPR', ['BRONCE-100', 'BRONCE-200', 'BRONCE-300', 'RAYO-30', 'RAYO-40']],
+      ['GOR', ['FOCUS-50', 'FOCUS-60', 'FOCUS-70']],
+      ['Especiales', ['SECRETA', 'K-00', 'K-100']]
+    ]},
+    { key: 'pl', nombre: 'Policía Local', grupos: [
+      ['Policía Local', [{ canal: 'PL-50', etiqueta: 'PL-50 — Sala 092' }]],
+      ['SALA', [{ canal: 'PL-SALA', sub: 'Esperando asignación…' }]],
+      ['SC', ['UNIFORM-1', 'UNIFORM-2', 'UNIFORM-10', 'UNIFORM-20', 'UNIFORM-30']],
+      ['GOA', ['INDIA-00', 'INDIA-100', 'INDIA-200', 'INDIA-3000']],
+      ['TRÁFICO', ['TANGO-45', 'TANGO-46', 'TANGO-47']],
+      ['SECRETA', ['PAPA-00', 'PAPA-100']]
+    ]},
+    { key: 'pc', nombre: 'Protección Civil', grupos: [
+      ['General', ['Base', 'Unidad D-100', 'Unidad S.V.B 1', 'Unidad EYR- 100', 'Unidad 200', 'Unidad 300', 'Unidad 400', 'Unidad 500']]
+    ]},
+    { key: 'ejercito', nombre: 'Ejército', grupos: [
+      ['Mando y coordinación', ['EM-EJERCITO', 'MOPS', 'C2']],
+      ['Unidades terrestres', ['TIERRA-1', 'TIERRA-2', 'TIERRA-3', 'TIERRA-4']],
+      ['Apoyo y logística', ['LOGISTICA', 'SANIDAD-MIL', 'INGENIEROS']],
+      ['Operaciones especiales', ['OPERACIONES', 'RECONOCIMIENTO']]
+    ]},
+    { key: '061', nombre: '061 · Emergencias Sanitarias', grupos: [
+      ['061 — Emergencias Sanitarias', ['061-CENTRAL', '061-COORD', '061-MANDO']],
+      ['SOPORTE VITAL BÁSICO', ['SVB-001', 'SVB-002', 'SVB-003', 'SVB-004', 'SVB-005']],
+      ['UVI / SVA', ['UVI-01', 'UVI-02', 'UVI-03', 'SVA-01', 'SVA-02']],
+      ['Especiales', ['VIR', { canal: 'Busqueda y Rescate', etiqueta: 'Búsqueda y Rescate' }, '061-TRIAGE', '061-PSIQUIATRIA']]
+    ]},
+    { key: 'bomberos', nombre: 'Bomberos', grupos: [
+      ['Bomberos — Mando', ['BOM-COMANDO', 'BOM-CENTRAL', 'BOM-01', 'BOM-02', 'BOM-03']],
+      ['Incendios', ['FGO-DIRECTO', 'FGO-APOYO', 'FGO-ESTRUCTURAL', 'FGO-MONTE']],
+      ['Rescates', ['RSC-VIAL', 'RSC-ALTURA', 'RSC-MONTAÑA', 'RSC-ACUÁTICO']],
+      ['Especiales', ['HAZMAT', 'SALVAMENTO', 'BOM-PROTECCIÓN']]
+    ]},
+    { key: 'dgt', nombre: 'DGT · Carreteras', grupos: [
+      ['Mantenimiento', ['M-1', 'M-2', 'M-3', 'M-4', 'M-5']],
+      ['Brigadas', ['B-1', 'B-2', 'B-3', 'B-4', 'B-5']],
+      ['Grúas', ['GRUA-1', 'GRUA-2', 'GRUA-3']],
+      ['Limpieza', ['LIMPIA-1', 'LIMPIA-2', 'LIMPIA-3']],
+      ['Vías', ['VIA-1', 'VIA-2', 'VIA-3', 'VIA-4', 'VIA-5']],
+      ['Mando', ['COORDINACIÓN', 'DIRECIÓN', 'BASE', 'TALLER']]
+    ]}
+  ];
+
+  const radioCanalLabel = c => typeof c === 'string'
+    ? c
+    : (c.sub ? (c.etiqueta || c.canal) + ' — ' + c.sub : (c.etiqueta || c.canal));
+  const radioCanalId = c => typeof c === 'string' ? c : c.canal;
+  const radioCatCount = cat => cat.grupos.reduce((n, g) => n + g[1].length, 0);
+  function radioCanalActivo(c) {
+    const actual = (S.link.info && S.link.info.radioChannel) || '';
+    return !!actual && String(actual).trim().toLowerCase() === String(radioCanalId(c)).trim().toLowerCase();
+  }
+  function radioCanalPendiente(c) {
+    const p = S.channelPending;
+    return !!p && String(p.channel).trim().toLowerCase() === String(radioCanalId(c)).trim().toLowerCase();
+  }
+
+  // Pide al servidor que cambie el canal de la radio vinculada. El servidor se lo
+  // ordena a la PDA, esta entra en la frecuencia y el servidor confirma con
+  // 'device_linked', que actualiza el canal en esta pantalla y en la web.
+  function selectChannel(cat, c) {
+    const channel = radioCanalId(c);
+    if (!channel) return;
+    if (radioCanalActivo(c)) {
+      beep(1000, .06);
+      toast('Ya estás en ' + esc(channel), 1400);
+      return;
+    }
+    if (radioCanalPendiente(c)) {
+      toast('Cambiando a ' + esc(channel) + '…', 1400);
+      return;
+    }
+    if (!S.ws || S.ws.readyState !== 1) {
+      beep(400, .2, 'square', .2);
+      toast('Sin conexión con el servidor', 1600);
+      return;
+    }
+    clearTimeout(channelTimer);
+    S.channelPending = { channel, section: cat.key, label: radioCanalLabel(c), at: Date.now() };
+    S.nav = [];
+    beep(1000, .07); beep(1500, .09, 'sine', .25, .08);
+    try {
+      S.ws.send(JSON.stringify({ type: 'device_channel', deviceId: DEVICE_ID, channel, section: cat.key }));
+    } catch {
+      S.channelPending = null;
+      beep(320, .3, 'square', .25);
+      toast('No se pudo cambiar de canal', 2000);
+      render();
+      return;
+    }
+    channelTimer = setTimeout(() => {
+      if (!S.channelPending) return;
+      S.channelPending = null;
+      beep(320, .3, 'square', .25);
+      toast('No se pudo cambiar de canal', 2200);
+      render();
+    }, 8000);
+    render();
+  }
+
+  function openModels() {
+    openList('Modelo radio', MODEL_ORDER.map(id => ({
+      label: MODELS[id].nombre,
+      val: () => (MODELS[id] === MODEL ? 'ACTIVA' : ''),
+      act: () => {
+        if (MODELS[id] !== MODEL) {
+          applyModel(id);
+          beep(1000, .08); beep(1400, .1, 'sine', .25, .09);
+          toast('Modelo: ' + MODELS[id].nombre, 1400);
+        }
+      }
+    })));
+  }
+
+  function openRadioGrupo(cat, grupo) {
+    const [titulo, canales] = grupo;
+    openList(titulo || cat.nombre, canales.map(c => ({
+      label: radioCanalLabel(c),
+      val: () => (radioCanalActivo(c) ? 'ACTUAL' : (radioCanalPendiente(c) ? '···' : '')),
+      act: () => selectChannel(cat, c)
+    })));
+  }
+
+  function openRadioCategoria(cat) {
+    const grupos = cat.grupos.filter(g => g[1] && g[1].length);
+    if (grupos.length === 1) { openRadioGrupo(cat, [cat.nombre, grupos[0][1]]); return; }
+    openList(cat.nombre, grupos.map(g => ({
+      label: g[0] || cat.nombre,
+      val: () => String(g[1].length),
+      folder: true,
+      act: () => openRadioGrupo(cat, g)
+    })));
+  }
+
+  function openRadios() {
+    openList('Radios', RADIOS_PDA.map(cat => ({
+      label: cat.nombre,
+      val: () => String(radioCatCount(cat)),
+      folder: true,
+      act: () => openRadioCategoria(cat)
+    })));
+  }
+
+  function openDevice() {
+    if (S.link.state === 'linked') {
+      const info = S.link.info || {};
+      openList('Dispositivo', [
+        { label: 'Estado', val: () => 'Vinculado' },
+        { label: 'Usuario', val: () => info.userName || '-' },
+        { label: 'Facción', val: () => String(info.faction || '-').toUpperCase() },
+        { label: 'Canal', val: () => info.radioChannel || 'Sin canal' },
+        { label: 'PTT de esta radio', val: () => pttKeyLabel(info.pttKey || DEFAULT_PTT_KEY) },
+        { label: 'PTT general', val: () => pttKeyLabel(info.pttAllKey || DEFAULT_PTT_ALL_KEY) },
+        { label: 'Modo PTT', val: () => info.pttMode === 'toggle' ? 'ALTERNAR' : 'MANTENER' },
+        { label: 'ID', val: () => DEVICE_ID.slice(0, 8) },
+        { label: 'Desvincular', act: unlinkDevice }
+      ]);
+    } else {
+      openList('Dispositivo', [
+        { label: 'Estado', val: () => S.link.state === 'waiting' ? 'Esperando' : (S.link.state === 'error' ? 'Sin red' : 'Sin vincular') },
+        { label: 'Código', val: () => S.link.code || '---' },
+        { label: 'Copiar código', act: copyCode },
+        { label: 'Nuevo código', act: registerCode },
+        { label: 'Web', val: () => WEB_NAME },
+        { label: 'ID', val: () => DEVICE_ID.slice(0, 8) }
+      ]);
+    }
+  }
+
+  function openInfo() {
+    openList('Info', [
+      { label: 'Aplicación', val: () => 'Malaga Radio' },
+      { label: 'Versión', val: () => S.update.currentVersion || '—' },
+      { label: 'ID', val: () => DEVICE_ID.slice(0, 8) },
+      { label: 'Servidor', val: () => S.wsOpen ? 'ONLINE' : 'OFFLINE' },
+      { label: 'Web', val: () => WEB_NAME },
+      { label: 'Actualizaciones', act: openUpdates }
+    ]);
+  }
+
+  function openMenu() {
+    const items = [
+      { label: 'Dispositivo', act: openDevice },
+      { label: 'Actualizaciones', val: updateBadge, act: openUpdates }
+    ];
+    if (S.link.state === 'linked') items.push({ label: 'QRR Emergencia', icon: ALERT, act: confirmQrr });
+    if (S.link.state === 'linked') items.push({ label: 'Desvincular', act: unlinkDevice });
+    else items.push({ label: 'Nuevo código', act: registerCode });
+    items.push(
+      { label: 'Volumen', val: () => S.vol, act: () => { S.vol = (S.vol + 1) % 11; beep(1000, .1); } },
+      { label: 'Brillo', val: () => S.light, act: () => { S.light = S.light % 5 + 1; } },
+      { label: 'Tamaño letra', val: () => FS_LEVELS[fsIdx].n, act: cycleFs },
+      { label: 'Píxeles LCD', val: () => (retro ? 'ON' : 'OFF'), act: toggleRetro },
+      { label: 'Tonos teclas', val: () => (S.keytones ? 'ON' : 'OFF'), act: () => { S.keytones = !S.keytones; } },
+      { label: 'Radios', val: () => (S.link.info && S.link.info.faction ? String(S.link.info.faction).toUpperCase() : ''), act: openRadios },
+      { label: 'Modelo radio', val: () => MODEL.nombre, act: openModels },
+      { label: 'Tamaño radio', act: startResizeMode },
+      { label: 'Info', act: openInfo }
+    );
+    openList('Menú', items);
+  }
+
+  // ===== TECLAS DE LA RADIO =====
+  function press(k) {
+    if (!S.on || S.view !== 'ready') return;
+    keyTone();
+    if (S.qrrView) {
+      const m = S.qrrView.mode;
+      if (m === 'error' && k === 'ok') sendQrr();
+      else if (m !== 'sending') closeQrrView();
+      return;
+    }
+    if (k === 'home') { S.confirmQrr = false; S.nav = []; render(); return; }
+    if (S.confirmQrr) {
+      if (k === 'ok') sendQrr();
+      else if (k === 'back') { S.confirmQrr = false; }
+      render();
+      return;
+    }
+    const v = cur();
+    if (v) {
+      const n = v.items.length;
+      if (k === 'up') v.idx = (v.idx - 1 + n) % n;
+      else if (k === 'down') v.idx = (v.idx + 1) % n;
+      else if (k === 'ok') { const it = v.items[v.idx]; if (it && it.act) it.act(); }
+      else if (k === 'back') S.nav.pop();
+    } else if (S.link.state === 'linked') {
+      if (k === 'up' || k === 'down') setVol(k === 'up' ? 1 : -1);
+      else if (k === 'ok') openMenu();
+      else if (k === 'back') openRadios();
+    } else {
+      if (k === 'up' || k === 'down') setVol(k === 'up' ? 1 : -1);
+      else if (k === 'ok') { S.link.code ? copyCode() : registerCode(); }
+      else if (k === 'back') S.zoom = !S.zoom;
+    }
+    render();
+  }
+
+  function setVol(d) {
+    if (!S.on) return;
+    S.vol = Math.max(0, Math.min(10, S.vol + d));
+    beep(1000, .1);
+    toast('Volumen ' + S.vol + '<br>' + '█'.repeat(S.vol) + '░'.repeat(10 - S.vol), 900);
+  }
+
+  // ===== PTT (pulsar para hablar) =====
+  function pttDown(allChannels = false, source = 'button') {
+    if (!S.on || S.view !== 'ready' || S.tx || S.confirmQrr) return;
+    if (S.link.state !== 'linked') {
+      beep(400, .2, 'square', .2);
+      toast('Vincula el dispositivo primero', 1600);
+      return;
+    }
+    if (!S.wsOpen) {
+      beep(400, .2, 'square', .2);
+      toast('Sin conexión con el servidor', 1600);
+      return;
+    }
+    if (!sendPtt('down', allChannels)) { toast('No se pudo enviar el PTT', 1600); return; }
+    txAllChannels = !!allChannels;
+    txSource = source;
+    S.tx = true; S.nav = [];
+    beep(1000, .08, 'sine', .3);
+    render();
+  }
+  function pttUp(source = null) {
+    if (!S.tx || (source && txSource && source !== txSource)) return;
+    S.tx = false;
+    sendPtt('up', txAllChannels);
+    txAllChannels = false;
+    txSource = null;
+    beep(1500, .06, 'sine', .25); beep(1100, .08, 'sine', .25, .08);   // tono de fin
+    render();
+  }
+  function togglePtt(allChannels = false) {
+    if (S.tx) pttUp(); else pttDown(allChannels, 'hotkey');
+  }
+
+  // El botón físico de la radio sigue el mismo modo configurado en la PDA
+  let pttButtonActive = false;
+  let globalPttActive = false;
+  function pttButtonDown() {
+    if (pttMode() === 'toggle') {
+      togglePtt(false);
+    } else {
+      pttButtonActive = true;
+      pttDown(false, 'button');
+    }
+  }
+  function pttButtonUp() {
+    if (!pttButtonActive) return;
+    pttButtonActive = false;
+    pttUp('button');
+  }
+
+  // ===== ENCENDIDO / APAGADO =====
+  function togglePower() {
+    if (S.view === 'bye') return;
+    audio();
+    S.on ? powerOff() : powerOn();
+  }
+  function powerOn() {
+    S.on = true; S.view = 'boot'; S.bootStage = 1; S.stageStart = Date.now(); S.bootStart = Date.now();
+    S.nav = []; S.tx = false; S.toast = null; S.confirmQrr = false; S.qrrView = null;
+    pttButtonActive = false;
+    render();
+    if (S.ws && S.ws.readyState === 1) {
+      try { S.ws.send(JSON.stringify({ type: 'device_register', deviceId: DEVICE_ID })); } catch {}
+    } else {
+      try {
+        if (S.ws) { try { S.ws.close(); } catch {} S.ws = null; S.wsOpen = false; }
+      } catch {}
+      connectWS();
+    }
+    beep(660, .12); beep(880, .12, 'sine', .25, .13); beep(1320, .2, 'sine', .25, .26);
+    bootTimer = setTimeout(() => {
+    S.bootStage = 2; S.stageStart = Date.now(); render();
+    bootTimer = setTimeout(() => {
+      S.view = 'ready';
+      if (S.link.state === 'linked') {
+        S.zoom = false;
+        render();
+      } else {
+        S.zoom = true;
+        render();
+        if (!registerBusy && S.link.state === 'idle') registerCode();
+      }
+      if (S.update.status === 'downloaded') {
+        toast('Actualización lista · Menú → Actualizaciones', 3200);
+      }
+    }, 4000);
+    }, 4000);
+  }
+  function powerOff() {
+    clearTimeout(bootTimer);
+    clearTimeout(codeTimer);
+    clearTimeout(qrrTimer); clearTimeout(qrrTimeout);
+    pttButtonActive = false;
+    S.confirmQrr = false;
+    S.qrrView = null;
+    sendPtt('up', txAllChannels);
+    S.tx = false;
+    txAllChannels = false;
+    txSource = null;
+
+    const ws = S.ws;
+    try {
+      if (ws && ws.readyState === 1) {
+        ws.send(JSON.stringify({ type: 'device_power_off', deviceId: DEVICE_ID }));
+      }
+    } catch {}
+
+    // Marcar apagada antes del cierre para impedir la reconexión automática.
+    S.on = false;
+    setTimeout(() => {
+      // Cerrar exactamente el socket que recibió el aviso de apagado.
+      if (ws && (ws.readyState === 0 || ws.readyState === 1)) {
+        try { ws.close(1000, 'power_off'); } catch {}
+      }
+      if (S.ws === ws) {
+        S.ws = null;
+        S.wsOpen = false;
+      }
+    }, 150);
+
+    S.view = 'bye'; render();
+    beep(1320, .12); beep(880, .12, 'sine', .25, .13); beep(660, .2, 'sine', .25, .26);
+    setTimeout(() => { S.view = 'off'; S.nav = []; S.toast = null; render(); }, 700);
+  }
+
+  // reloj y batería real (si el equipo la expone)
+  if (navigator.getBattery) {
+    navigator.getBattery().then(bat => {
+      const update = () => {
+        const noBattery = bat.charging && bat.level === 1 && bat.dischargingTime === Infinity;
+        S.battery = noBattery ? null : Math.round(bat.level * 100);
+        if (S.on && S.view === 'ready') render();
+      };
+      bat.addEventListener('levelchange', update);
+      bat.addEventListener('chargingchange', update);
+      update();
+    }).catch(() => {});
+  }
+  setInterval(() => {
+    if (!S.on) return;
+    document.querySelectorAll('.clk').forEach(c => { c.textContent = clock(); });
+    if (S.battery != null) document.querySelectorAll('.batfill').forEach(b => { b.style.width = S.battery + '%'; });
+  }, 10000);
+
+  // ===== EVENTOS =====
+  $('mando').addEventListener('click', togglePower);
+  $('mando').addEventListener('wheel', e => { e.preventDefault(); setVol(e.deltaY < 0 ? 1 : -1); }, { passive: false });
+  $('up').addEventListener('click', () => press('up'));
+  $('down').addEventListener('click', () => press('down'));
+  ['skl', 'dr', 'ok', 'call'].forEach(id => $(id).addEventListener('click', () => press('ok')));
+  ['skr', 'dl'].forEach(id => $(id).addEventListener('click', () => press('back')));
+  $('end').addEventListener('click', () => press('home'));
+  $('ptt').addEventListener('pointerdown', e => { e.preventDefault(); pttButtonDown(); });
+  window.addEventListener('pointerup', pttButtonUp);
+  window.addEventListener('pointercancel', pttButtonUp);
+  window.addEventListener('blur', () => { pttButtonActive = false; if (S.tx && !globalPttActive) pttUp(); });
+
+  // Ampliar / reducir la pantalla y copiar el código al pulsarlo
+  function onScreenClick(e) {
+    if (!S.on || S.view === 'bye') return;
+    if (e.target.closest('.linkcode')) { copyCode(); e.stopPropagation(); return; }
+    e.stopPropagation();
+    S.zoom = !S.zoom;
+    render();
+  }
+  // Captura en ambas pantallas (la de la radio y la ampliada), vinculada o no
+  $('pantalla').addEventListener('click', onScreenClick, true);
+  $('panel').addEventListener('click', onScreenClick, true);
+  $('panel').title = 'Pulsa para reducir';
+  $('pantalla').title = 'Pulsa para ampliar / reducir';
+
+
+  // ===== ACTUALIZACIONES (IPC) =====
+  ipcRenderer.on('update-status', (_event, st) => { if (st) applyUpdateStatus(st); });
+  ipcRenderer.invoke('update-get-status').then(st => { if (st) applyUpdateStatus(st); }).catch(() => {});
+  ipcRenderer.invoke('app-version').then(v => {
+    if (!v) return;
+    S.update.currentVersion = v;
+    refreshUpdateList();
+    if (S.on) render();
+  }).catch(() => {});
+
+  ipcRenderer.on('ptt-key', (_event, { phase, allChannels }) => {
+    if (phase === 'down') {
+      globalPttActive = true;
+      if (pttMode() === 'toggle') togglePtt(!!allChannels);
+      else pttDown(!!allChannels, 'hotkey');
+    } else {
+      globalPttActive = false;
+      if (pttMode() === 'hold') pttUp('hotkey');
+    }
+  });
+  window.addEventListener('keydown', e => {
+    const k = e.key;
+    if (k.toLowerCase() === 'm') toggleModel();
+    else if (k === 'Escape') { if (resizing) setResizeMode(false); else ipcRenderer.send('cerrar'); }
+    else if (k.toLowerCase() === 'p') togglePower();
+    else if (k === 'ArrowUp') press('up');
+    else if (k === 'ArrowDown') press('down');
+    else if (k === 'Enter') press('ok');
+    else if (k === 'Backspace') press('back');
+    else if (k === '+') setVol(1);
+    else if (k === '-') setVol(-1);
+    else if (k.toLowerCase() === 'z') { S.zoom = !S.zoom; render(); }
+  });
+
+  // Notificar apagado antes de cerrar la ventana
+  window.addEventListener('beforeunload', () => {
+    try {
+      if (S.ws && S.ws.readyState === 1) {
+        S.ws.send(JSON.stringify({ type: 'ptt', deviceId: DEVICE_ID, state: 'up', allChannels: txAllChannels }));
+        S.ws.send(JSON.stringify({ type: 'device_power_off', deviceId: DEVICE_ID }));
+      }
+    } catch {}
+  });
+
+  // Ignorar el menú contextual del sistema; el clic derecho no debe cerrar la app.
+  window.addEventListener('contextmenu', e => e.preventDefault());
+
+  // ===== ARRANQUE =====
+  powerOn();
+  registerCode();     // el código se muestra en el LCD en cuanto arranca
+  startPolling();
+</script>
+</body>
+</html>

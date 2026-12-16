@@ -1,0 +1,62 @@
+{
+  "name": "malaga-radio",
+  "productName": "Malaga Radio",
+  "version": "1.1.4",
+  "description": "RADIO ADICIONAL PDA MALAGA RP",
+  "author": "Malaga RP",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder",
+    "dist:win": "electron-builder --win",
+    "dist:linux": "electron-builder --linux",
+    "dist:mac": "electron-builder --mac --x64 --arm64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^25.0.0"
+  },
+  "build": {
+    "appId": "com.malagarp.radio",
+    "productName": "Malaga Radio",
+    "artifactName": "${name}-${version}-${os}-${arch}.${ext}",
+    "npmRebuild": false,
+    "directories": {
+      "buildResources": "build"
+    },
+    "asarUnpack": [
+      "**/*.node"
+    ],
+    "files": [
+      "main.js",
+      "index.html",
+      "radio-clasica.png",
+      "radio-nueva.png",
+      "icon.png",
+      "ministerio-interior.png"
+    ],
+    "publish": {
+      "provider": "generic",
+      "url": "https://malagarp.orphixhosting.com/updates/radio/"
+    },
+    "win": {
+      "target": "nsis"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false
+    },
+    "linux": {
+      "target": "AppImage"
+    },
+    "mac": {
+      "target": "dmg",
+      "icon": "build/icon-mac.png",
+      "category": "public.app-category.utilities"
+    }
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11",
+    "uiohook-napi": "^1.5.5"
+  }
+}
